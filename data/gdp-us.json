@@ -1,0 +1,10 @@
+{
+  "series": "BEA-REAL-GDP-YOY",
+  "title": "Real GDP growth, United States",
+  "units": "Annual % change in real GDP, compared with the same quarter a year earlier, seasonally adjusted",
+  "source": "U.S. Bureau of Economic Analysis, via FRED (GDPC1)",
+  "origin": "seed",
+  "retrieved": "2026-12-31",
+  "first": "2007-Q1",
+  "values": [1.6, 1.9, 2.4, 2.1, 1.4, 1.4, 0.3, -2.5, -3.2, -4.0, -3.1, 0.1, 1.7, 2.9, 3.3, 2.8, 2.0, 1.7, 0.9, 1.5, 2.6, 2.4, 2.6, 1.6, 1.7, 1.5, 2.2, 3.0, 1.7, 2.7, 3.1, 2.7, 4.0, 3.3, 2.4, 2.1, 1.8, 1.5, 1.8, 2.2, 2.1, 2.3, 2.4, 3.0, 3.3, 3.3, 3.1, 2.1, 1.9, 2.2, 2.8, 3.4, 1.4, -7.4, -1.4, -0.9, 1.9, 12.6, 5.3, 5.8, 4.0, 2.3, 2.2, 1.2, 2.3, 2.7, 3.2, 3.4, 2.9, 3.3, 2.9, 2.6, 2.3, 2.4, 2.6, 2.0, 2.6, 2.2, 2.3]
+}
