@@ -1,12 +1,24 @@
-name: Update US unemployment data
+name: Update unemployment data (US, Australia, China)
 
-# Checks the U.S. Bureau of Labor Statistics once a day and saves data/unemployment.json when the figures change.
-# The game page reads that file. You can also run it by hand: Actions tab, "Update US unemployment data", "Run workflow".
+# Checks the U.S. Bureau of Labor Statistics, the Australian Bureau of Statistics and the National Bureau of Statistics of China
+# once a day and saves data/unemployment.json, data/unemployment-au.json and data/unemployment-cn.json when the figures change.
+# The game page reads those files. You can also run it by hand: Actions tab, "Update unemployment data", "Run workflow".
+# The two optional boxes on that button let you type in China's latest figure yourself (for example month 2026-12, rate 5.1)
+# if the National Bureau of Statistics website could not be reached.
 
 on:
   schedule:
     - cron: '35 15 * * *'   # every day at 15:35 UTC, after the 8:30 am Eastern release in winter and summer
   workflow_dispatch:
+    inputs:
+      china_month:
+        description: 'China, typed in by hand (optional): month, like 2026-12'
+        required: false
+        default: ''
+      china_rate:
+        description: 'China, typed in by hand (optional): rate in percent, like 5.1'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -22,29 +34,53 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch the latest figures
+      # Each country is fetched on its own, so a problem with one never stops the others from being saved.
+      - name: Fetch the latest US figures
+        id: us
+        continue-on-error: true
         run: node scripts/update-unemployment.js
         env:
           # Optional. Add a free BLS key as a repository secret with this name to use the larger version 2 service.
           BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
 
-      - name: Save the file if it changed
+      - name: Fetch the latest Australian figures
+        id: au
+        continue-on-error: true
+        run: node scripts/update-unemployment-intl.js au
+
+      - name: Fetch the latest Chinese figures
+        id: cn
+        continue-on-error: true
+        run: node scripts/update-unemployment-intl.js cn
+        env:
+          CN_MONTH: ${{ github.event.inputs.china_month }}
+          CN_VALUE: ${{ github.event.inputs.china_rate }}
+
+      - name: Save the files that changed
         id: save
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/unemployment.json
+          git add data/unemployment.json data/unemployment-au.json data/unemployment-cn.json
           if git diff --cached --quiet; then
             echo "Nothing to save."
           else
-            git commit -m "Update US unemployment data"
+            git commit -m "Update unemployment data"
             git push || (git pull --rebase && git push)
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
 
       # GitHub does not always start a Pages build for a commit made by a workflow, so ask for one. This step never fails the run.
-      - name: Ask GitHub Pages to publish the new file
+      - name: Ask GitHub Pages to publish the new files
         if: steps.save.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "::warning::Could not ask GitHub Pages for a new build. If the site still shows the old figures, run the Pages deployment from the Actions tab."
+
+      # The three fetch steps above are allowed to fail without stopping the saving. If one did fail (the figures
+      # have gone more than 45 days without a successful update), fail the run here so that GitHub emails you.
+      - name: Report a country that could not be updated
+        if: steps.us.outcome == 'failure' || steps.au.outcome == 'failure' || steps.cn.outcome == 'failure'
+        run: |
+          echo "::error::US: ${{ steps.us.outcome }}, Australia: ${{ steps.au.outcome }}, China: ${{ steps.cn.outcome }}. See the steps above for the reason."
+          exit 1

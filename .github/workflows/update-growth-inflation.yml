@@ -1,0 +1,122 @@
+name: Update growth and inflation data
+
+# Checks FRED (for the US and euro-area figures) and the Reserve Bank of Australia once a day and saves the eight files behind the
+# "Real data" cards on the Economic Growth and Inflation screens (data/gdp-xx.json and data/inflation-xx.json) when the figures change.
+# The game page reads those files. China's figures are typed in by hand: Actions tab, "Update growth and inflation data",
+# "Run workflow", then choose the series (gdp-cn or cpi-cn), the quarter (like 2026-Q4) and the figure (like 4.5).
+# The run fails, and GitHub emails you, when a Chinese figure is overdue. Any other series can be typed in the same way.
+
+on:
+  schedule:
+    - cron: '50 16 * * *'   # every day at 16:50 UTC
+  workflow_dispatch:
+    inputs:
+      series:
+        description: 'Typed in by hand (optional): which series'
+        required: false
+        type: choice
+        default: 'none'
+        options: ['none', 'gdp-cn', 'cpi-cn', 'gdp-us', 'gdp-ea', 'gdp-au', 'cpi-us', 'cpi-ea', 'cpi-au']
+      quarter:
+        description: 'Typed in by hand (optional): quarter, like 2026-Q4'
+        required: false
+        default: ''
+      value:
+        description: 'Typed in by hand (optional): the figure in %, like 4.5'
+        required: false
+        default: ''
+      force:
+        description: 'Accept a large revision to a stored figure (only after checking that it is real)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: update-growth-inflation
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GI_SERIES: ${{ github.event.inputs.series }}
+      GI_QUARTER: ${{ github.event.inputs.quarter }}
+      GI_VALUE: ${{ github.event.inputs.value }}
+      GI_FORCE: ${{ github.event.inputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Each series is fetched on its own, so a problem with one never stops the others from being saved.
+      - name: Fetch US real GDP growth
+        id: gdp_us
+        continue-on-error: true
+        run: node scripts/update-growth-inflation.js gdp-us
+
+      - name: Fetch euro-area real GDP growth
+        id: gdp_ea
+        continue-on-error: true
+        run: node scripts/update-growth-inflation.js gdp-ea
+
+      - name: Fetch Australian real GDP growth
+        id: gdp_au
+        continue-on-error: true
+        run: node scripts/update-growth-inflation.js gdp-au
+
+      - name: Fetch Chinese real GDP growth (typed in by hand)
+        id: gdp_cn
+        continue-on-error: true
+        run: node scripts/update-growth-inflation.js gdp-cn
+
+      - name: Fetch US inflation
+        id: cpi_us
+        continue-on-error: true
+        run: node scripts/update-growth-inflation.js cpi-us
+
+      - name: Fetch euro-area inflation
+        id: cpi_ea
+        continue-on-error: true
+        run: node scripts/update-growth-inflation.js cpi-ea
+
+      - name: Fetch Australian inflation
+        id: cpi_au
+        continue-on-error: true
+        run: node scripts/update-growth-inflation.js cpi-au
+
+      - name: Fetch Chinese inflation (typed in by hand)
+        id: cpi_cn
+        continue-on-error: true
+        run: node scripts/update-growth-inflation.js cpi-cn
+
+      - name: Save the files that changed
+        id: save
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/gdp-us.json data/gdp-cn.json data/gdp-au.json data/gdp-ea.json data/inflation-us.json data/inflation-cn.json data/inflation-au.json data/inflation-ea.json
+          if git diff --cached --quiet; then
+            echo "Nothing to save."
+          else
+            git commit -m "Update growth and inflation data"
+            git push || (git pull --rebase && git push)
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # GitHub does not always start a Pages build for a commit made by a workflow, so ask for one. This step never fails the run.
+      - name: Ask GitHub Pages to publish the new files
+        if: steps.save.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo "::warning::Could not ask GitHub Pages for a new build. If the site still shows the old figures, run the Pages deployment from the Actions tab."
+
+      # The fetch steps above are allowed to fail without stopping the saving. If one did fail (a series has gone more than
+      # 45 days without a successful update, a figure typed in by hand was refused, or a Chinese figure is overdue), fail the
+      # run here so that GitHub emails you.
+      - name: Report a series that could not be updated
+        if: steps.gdp_us.outcome == 'failure' || steps.gdp_ea.outcome == 'failure' || steps.gdp_au.outcome == 'failure' || steps.gdp_cn.outcome == 'failure' || steps.cpi_us.outcome == 'failure' || steps.cpi_ea.outcome == 'failure' || steps.cpi_au.outcome == 'failure' || steps.cpi_cn.outcome == 'failure'
+        run: |
+          echo "::error::A series could not be updated (gdp-us: ${{ steps.gdp_us.outcome }}, gdp-ea: ${{ steps.gdp_ea.outcome }}, gdp-au: ${{ steps.gdp_au.outcome }}, gdp-cn: ${{ steps.gdp_cn.outcome }}, cpi-us: ${{ steps.cpi_us.outcome }}, cpi-ea: ${{ steps.cpi_ea.outcome }}, cpi-au: ${{ steps.cpi_au.outcome }}, cpi-cn: ${{ steps.cpi_cn.outcome }}). See the steps above for the reason."
+          exit 1
